@@ -375,6 +375,9 @@ See also `pdf-info-renderpage-highlight' and
 (defvar-local pdf-cache--prefetch-timer nil
   "Timer used when prefetching images.")
 
+(defvar-local pdf-cache--prefetch-timer-buffer nil
+  "Buffer that owns `pdf-cache--prefetch-timer'.")
+
 (define-minor-mode pdf-cache-prefetch-minor-mode
   "Try to load images which will probably be needed in a while."
   :group 'pdf-cache
@@ -383,13 +386,16 @@ See also `pdf-info-renderpage-highlight' and
    (pdf-cache-prefetch-minor-mode
     (pdf-util-assert-pdf-buffer)
     (add-hook 'pre-command-hook #'pdf-cache--prefetch-stop nil t)
-    ;; FIXME: Disable the time when the buffer is killed or its
-    ;; major-mode changes.
+    (add-hook 'kill-buffer-hook #'pdf-cache--prefetch-cancel nil t)
+    (add-hook 'change-major-mode-hook #'pdf-cache--prefetch-cancel nil t)
     (setq pdf-cache--prefetch-timer
           (run-with-idle-timer (or pdf-cache-prefetch-delay 1) t
-                               #'pdf-cache--prefetch-start (current-buffer))))
+                               #'pdf-cache--prefetch-start (current-buffer))
+          pdf-cache--prefetch-timer-buffer (current-buffer)))
    (t
-    (remove-hook 'pre-command-hook #'pdf-cache--prefetch-stop t))))
+    (remove-hook 'pre-command-hook #'pdf-cache--prefetch-stop t)
+    (remove-hook 'kill-buffer-hook #'pdf-cache--prefetch-cancel t)
+    (remove-hook 'change-major-mode-hook #'pdf-cache--prefetch-cancel t))))
 
 (defun pdf-cache-prefetch-pages-function-default ()
   "The default function to prefetch pages.
@@ -493,9 +499,12 @@ Used solely in `pdf-cache--prefetch-start'.")
 (defun pdf-cache--prefetch-cancel ()
   "Cancel prefetching images in current buffer."
   (pdf-cache--prefetch-stop)
-  (when pdf-cache--prefetch-timer
+  (when (and pdf-cache--prefetch-timer
+             (or (null pdf-cache--prefetch-timer-buffer)
+                 (eq pdf-cache--prefetch-timer-buffer (current-buffer))))
     (cancel-timer pdf-cache--prefetch-timer))
-  (setq pdf-cache--prefetch-timer nil))
+  (setq pdf-cache--prefetch-timer nil
+        pdf-cache--prefetch-timer-buffer nil))
 
 (provide 'pdf-cache)
 ;;; pdf-cache.el ends here
